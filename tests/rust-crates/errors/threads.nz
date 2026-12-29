@@ -1,0 +1,28 @@
+use Rust.rayon.prelude.IntoParallelIterator
+use Rust.rayon.prelude.ParallelIterator
+use Rust.std.cell.Cell
+use Rust.std.rc.Rc
+use Rust.std.sync.Arc
+use Rust.std.thread.spawn
+
+struct Shelf
+  sizes: Vector<Rc<u32>>
+
+/// Values that a Rust function can't take to another thread.
+let main () =
+  let one: u32 = 1
+  let rc = Rc.new one
+  let first = spawn move fun () -> print "#{rc}"
+  first.join |> .unwrap
+
+  let shelf = Shelf { sizes: [Rc.new one] }
+  let second = spawn move fun () -> print shelf.sizes.len
+  second.join |> .unwrap
+
+  // Each thread with the `Arc` could change the `Cell`.
+  let cell = Arc.new (Cell.new one)
+  let third = spawn move fun () -> cell.set 2
+  third.join |> .unwrap
+
+  let all = [Rc.new one]
+  all.into_par_iter.for_each fun x -> print "#{x}"

@@ -1344,6 +1344,7 @@ impl Importer {
                 is_value: true,
                 lends: vec![],
                 keeps: vec![],
+                to_threads: vec![],
             },
         )
     }
@@ -1405,7 +1406,18 @@ impl Importer {
                 def.generics = generics.clone();
                 let generics = generics.into_iter().map(owned_generic).collect();
                 let lends = (0..params.len()).map(|i| (i, false)).collect();
-                (def, RustFn { path, params, ret, generics, is_unsafe: false, is_value: false, lends, keeps: vec![] })
+                let f = RustFn {
+                    path,
+                    params,
+                    ret,
+                    generics,
+                    is_unsafe: false,
+                    is_value: false,
+                    lends,
+                    keeps: vec![],
+                    to_threads: vec![],
+                };
+                (def, f)
             }
             None => return,
         };
@@ -1715,7 +1727,8 @@ impl Importer {
         let is_unsafe = def.is_unsafe;
         let lends = sig.has("output").map(|to| lends(&inputs, to, &scope.lifetimes)).unwrap_or_default();
         let keeps = keeps(&inputs, &scope.lifetimes);
-        Ok((def, RustFn { path, params, ret, generics, is_unsafe, is_value: false, lends, keeps }))
+        let to_threads = to_threads(&inputs, &bounds_of(data), &scope.docs);
+        Ok((def, RustFn { path, params, ret, generics, is_unsafe, is_value: false, lends, keeps, to_threads }))
     }
 
     /// The name of a trait that a function asks for, if it can be known here which
@@ -2001,6 +2014,14 @@ impl Importer {
             def.unit_param = false;
             def.params.insert(0, self.param("self".into(), &f.params[0]));
             add_generics(&mut def, &mut f, &of, &bounds);
+
+            // `impl<T: Send> IntoParallelIterator for Vec<T>`
+            for (tr, shared) in [("Send", false), ("Sync", true)] {
+                if !bounds.is_empty() && bounds.iter().all(|(_, bounds)| asks_std(bounds, tr, &p.docs)) {
+                    f.to_threads.push((0, shared));
+                }
+            }
+
             *self.versions.entry(method.to_string()).or_default() += 1;
             self.crates.fns.insert(full, vec![f]);
             self.items.push(Stmt::Fns { rec: false, fns: vec![def] });
@@ -2961,6 +2982,33 @@ fn keeps(inputs: &[Json], of_self: &[String]) -> Vec<(usize, usize, bool)> {
     out.sort_unstable();
     out.dedup();
     out
+}
+
+/// The arguments that have to be `Send` (`false`) and `Sync` (`true`).
+fn to_threads(inputs: &[Json], generics: &[(String, Vec<&Json>)], docs: &Docs) -> Vec<(usize, bool)> {
+    let mut out = Vec::new();
+
+    for (i, t) in inputs.iter().enumerate().filter_map(|(i, input)| Some((i, input.items().get(1)?))) {
+        let own = t.get("generic").and_then(Json::str);
+        let bounds: Vec<&Json> = match t.get("impl_trait") {
+            Some(bounds) => bounds.items().iter().collect(),
+            None => generics.iter().find(|g| Some(g.0.as_str()) == own).map(|g| g.1.clone()).unwrap_or_default(),
+        };
+
+        for (tr, shared) in [("Send", false), ("Sync", true)] {
+            if asks_std(&bounds, tr, docs) {
+                out.push((i, shared));
+            }
+        }
+    }
+
+    out
+}
+
+/// Is this trait of Rust's library one of the bounds?
+fn asks_std(bounds: &[&Json], tr: &str, docs: &Docs) -> bool {
+    let is_std = |id| docs.declared(id).is_some_and(|d| STD.contains(&d.path[0].as_str()));
+    bounds.iter().filter_map(|b| bound(b)).any(|b| b.trait_ == tr && b.id.is_some_and(is_std))
 }
 
 fn owned_generic(name: String) -> Generic {

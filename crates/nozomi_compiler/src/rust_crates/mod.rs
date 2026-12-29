@@ -166,6 +166,9 @@ pub struct RustFn {
     pub lends: Vec<(usize, bool)>,
     /// The arguments that a `&mut` argument, the first number, can keep: `sink.put text`.
     pub keeps: Vec<(usize, usize, bool)>,
+    /// The arguments that another thread may get, which have to be `Send`. `true`: that
+    /// threads may share, which have to be `Sync`.
+    pub to_threads: Vec<(usize, bool)>,
 }
 
 #[derive(Debug, Clone)]

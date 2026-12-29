@@ -1,0 +1,1 @@
+8: error[data-race]: `n` can't be given to another thread: only one thread at a time can use a `Rust.std.cell.Cell<i32>`

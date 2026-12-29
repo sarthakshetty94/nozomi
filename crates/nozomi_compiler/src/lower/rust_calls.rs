@@ -37,7 +37,17 @@ fn lends_as(from: &Ty, want: &Ty) -> bool {
 
 fn made(path: Path, params: Vec<RustTy>, xs: Vec<Expr>, ret: RustTy, ty: Ty, span: &Span) -> Expr {
     let lends = (0..xs.len()).map(|i| (i, false)).collect();
-    let f = RustFn { path, params, ret, generics: vec![], is_unsafe: false, is_value: false, lends, keeps: vec![] };
+    let f = RustFn {
+        path,
+        params,
+        ret,
+        generics: vec![],
+        is_unsafe: false,
+        is_value: false,
+        lends,
+        keeps: vec![],
+        to_threads: vec![],
+    };
     ex(Kind::Rust(bx(f), xs), ty, span)
 }
 /// A list that is written out has a length: `[1, 2]` for a `[u32; N]`. The

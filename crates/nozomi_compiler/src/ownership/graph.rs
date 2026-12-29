@@ -1123,7 +1123,7 @@ impl Builder<'_> {
                 let lent = (!early.is_empty()).then(|| self.lend_place(&xs[0]));
 
                 for &i in &early {
-                    values[i] = self.value(&xs[i]);
+                    values[i] = self.value_for_rust(f, i, &xs[i]);
                 }
 
                 if let Some(lent) = lent {
@@ -1131,7 +1131,7 @@ impl Builder<'_> {
                 }
 
                 for i in late {
-                    values[i] = self.value(&xs[i]);
+                    values[i] = self.value_for_rust(f, i, &xs[i]);
                 }
 
                 self.use_all(&values, span);
@@ -2328,7 +2328,7 @@ impl Builder<'_> {
         self.use_all(&[items], span);
 
         if let (true, Iter::Items(x)) = (par, iter) {
-            self.goes_to_threads(None, &item, Need::Send, &x.span);
+            self.goes_to_threads(None, &item, Need::Send, true, &x.span);
         }
 
         self.repeat(head, true, |b| {
@@ -2341,32 +2341,63 @@ impl Builder<'_> {
             if par {
                 for c in captures(&b.nodes[start..], first, false) {
                     let name = b.locals[c.place.local].name.clone();
-                    b.goes_to_threads(name.as_deref(), &b.type_within(&c.place), Need::Sync, &c.span);
+                    b.goes_to_threads(name.as_deref(), &b.type_within(&c.place), Need::Sync, true, &c.span);
                 }
             }
         });
     }
 
-    /// The body of a `par for` uses the variable `name`, or gets an item if there is no name.
-    fn goes_to_threads(&mut self, name: Option<&str>, ty: &Ty, need: Need, span: &Span) {
+    /// The argument `i` of a Rust function, which another thread may get.
+    fn value_for_rust(&mut self, f: &RustFn, i: usize, x: &Expr) -> Option<usize> {
+        let value = self.value(x);
+
+        for need in f.to_threads.iter().filter(|t| t.0 == i).map(|t| if t.1 { Need::Sync } else { Need::Send }) {
+            if !matches!(x.kind, Kind::Closure { .. }) {
+                self.goes_to_threads(None, &x.ty, need, false, &x.span);
+                continue;
+            }
+
+            let captures = self.bodies.last().map(|b| b.captures.as_slice()).unwrap_or_default();
+            let captures: Vec<_> =
+                captures.iter().map(|c| (c.place.clone(), c.how, c.is_own, c.span.clone())).collect();
+
+            for (place, how, is_own, span) in captures {
+                // A closure with a `&` to it shares it.
+                let need = if is_own || how == How::Change { need } else { Need::Sync };
+                let name = self.locals[place.local].name.clone();
+                self.goes_to_threads(name.as_deref(), &self.type_within(&place), need, false, &span);
+            }
+        }
+
+        value
+    }
+
+    /// Another thread gets the variable `name`, or a value if there is no name: in the body of
+    /// a `par for`, or through a Rust function.
+    fn goes_to_threads(&mut self, name: Option<&str>, ty: &Ty, need: Need, is_par: bool, span: &Span) {
         let Some(stays) = threads::stays(self.program, ty, need) else { return };
         let is_rc = matches!(&stays, Ty::Named(n, _) if n == "Rust.std.rc.Rc");
 
         let (why, help) = if threads::stays(self.program, &stays, Need::Send).is_some() {
-            let help = if is_rc { "use `Rust.std.sync.Arc`" } else { "use an ordinary `for`, or tasks" };
+            let help = match is_rc {
+                true => "use `Rust.std.sync.Arc`",
+                false if is_par => "use an ordinary `for`, or tasks",
+                false => "make it on the thread that uses it",
+            };
             (format!("a `{stays}` stays on the thread that made it"), help)
         } else {
             let help = match name {
-                Some(_) => "put it in a `Mutex`",
-                None => "write `move` before the list, so that each item goes to one thread",
+                None if is_par => "write `move` before the list, so that each item goes to one thread",
+                _ => "put it in a `Mutex`",
             };
             (format!("only one thread at a time can use a `{stays}`"), help)
         };
 
         let what = name.map_or("this".into(), |name| format!("`{name}`"));
+        let used = if is_par { "used in a `par for`" } else { "given to another thread" };
         self.errors.push(CheckError {
             help: Some(help.into()),
-            ..CheckError::new("data-race", span, format!("{what} can't be used in a `par for`: {why}"))
+            ..CheckError::new("data-race", span, format!("{what} can't be {used}: {why}"))
         });
     }
 }

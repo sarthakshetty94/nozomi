@@ -1,0 +1,55 @@
+use Rust.rayon.prelude.IntoParallelIterator
+use Rust.rayon.prelude.ParallelIterator
+use Rust.std.cell.Cell
+use Rust.std.rc.Rc
+use Rust.std.sync.Arc
+use Rust.std.sync.Mutex
+use Rust.std.sync.mpsc.channel
+use Rust.std.thread.spawn
+
+struct Shelf
+  name: String
+  sizes: Vector<u32>
+
+struct Mixed
+  name: String
+  count: Rc<u32>
+
+/// What another thread can get.
+let main () =
+  let shelf = Shelf { name: "a", sizes: [1, 2] }
+  let first = spawn move fun () -> print "#{shelf.name} #{shelf.sizes.len}"
+  first.join |> .unwrap
+
+  // A `Cell` can go to one other thread, but threads can't share it.
+  let one: u32 = 1
+  let count = Cell.new one
+  let second = spawn move fun () ->
+    count.set 2
+    print count.get
+  second.join |> .unwrap
+
+  let shared = Arc.new (Mutex.new one)
+  let theirs = shared.clone
+  let third = spawn move fun () ->
+    let mut held = theirs.lock |> .unwrap
+    held += 1
+  third.join |> .unwrap
+  let held = shared.lock |> .unwrap
+  print "#{*held}"
+
+  // An `Rc` that the thread makes stays there, and only the name of `mixed` is used.
+  let fourth = spawn move fun () ->
+    let own = Rc.new one
+    print "#{own}"
+  fourth.join |> .unwrap
+  let mixed = Mixed { name: "b", count: Rc.new one }
+  let label = mixed.name.clone
+  let xs: Vector<u32> = [1]
+  xs.into_par_iter.for_each fun x -> print "#{label} #{x}"
+  print mixed.count
+
+  let ys: Vector<u32> = [2]
+  ys.into_par_iter.for_each fun y -> print "#{mixed.name} #{y}"
+  let cells = [Cell.new one]
+  cells.into_par_iter.for_each fun c -> print c.get

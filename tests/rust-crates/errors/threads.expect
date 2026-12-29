@@ -1,0 +1,4 @@
+15: error[data-race]: `rc` can't be given to another thread: a `Rust.std.rc.Rc<u32>` stays on the thread that made it
+19: error[data-race]: `shelf` can't be given to another thread: a `Rust.std.rc.Rc<u32>` stays on the thread that made it
+24: error[data-race]: `cell` can't be given to another thread: only one thread at a time can use a `Rust.std.cell.Cell<u32>`
+28: error[data-race]: this can't be given to another thread: a `Rust.std.rc.Rc<u32>` stays on the thread that made it

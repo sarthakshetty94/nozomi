@@ -1,0 +1,1 @@
+8: error[data-race]: `n` can't be given to another thread: a `Rust.std.rc.Rc<i32>` stays on the thread that made it

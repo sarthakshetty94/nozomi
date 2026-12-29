@@ -1,1 +1,0 @@
-8: error[unsupported]: this Rust call may run on another thread, but this value can't be shared between threads

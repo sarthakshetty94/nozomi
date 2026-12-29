@@ -79,13 +79,12 @@ let main () =
 ```
 
 `for_each` and `reduce` work too. A callback that can run on several threads
-can't change a captured variable or share an `Rc` or `Cell`. Some of these
-errors are found only when the program is built. A parallel `map` that stores
+can't change a captured variable or share an `Rc` or `Cell`. A parallel `map` that stores
 its callback in the iterator is still unsupported.
 
-The threads of a `par for` can share a value of a Rust crate if Rust allows it, also in a
-`Mutex` or a Map. An `Rc` stays on its thread, and a `Cell` needs a `Mutex` around it:
-`nozomi check` says so.
+The threads of a `par for`, and a Rust function that starts threads, can share a value of a
+Rust crate if Rust allows it, also in a `Mutex` or a Map. An `Rc` stays on its thread, and a
+`Cell` needs a `Mutex` around it: `nozomi check` says so.
 
 ## Examples
 
@@ -405,8 +404,8 @@ isn't an `Item` of the other, unless both take it from the same Rust crate.
   `Display`, `ToString`, `Eq`, `Ord`, `Hash`, `Iterator`, `IntoIterator` and `Fn`. This
   also goes for what a method wants of its type, such as the `Ord` keys of a `BTreeMap`.
   The rest is found by `run` and `build`:
-  - other traits of Rust's library, such as `Debug` and `Send`, and those with a type in
-    their brackets, such as `Into<T>`;
+  - other traits of Rust's library, such as `Debug`, and those with a type in their
+    brackets, such as `Into<T>`;
   - what a function wants of the items in a list or an iterator, such as `Ord` in `par_sort`;
   - values of a type from a crate, or of one with a Rust derive;
   - a function of yours without types in its signature that passes its argument on;
