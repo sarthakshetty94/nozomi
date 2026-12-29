@@ -163,8 +163,21 @@ const OWN_TYPES: &[(&str, &str)] = &[
 ];
 const STD: &[&str] = &["core", "alloc", "std"];
 /// Traits of Rust's library that the checker knows for Nozomi's own types.
-const ASKED_OF_STD: &[&str] =
-    &["Copy", "Display", "Eq", "Fn", "FnMut", "FnOnce", "Hash", "IntoIterator", "Iterator", "Ord", "ToString"];
+const ASKED_OF_STD: &[&str] = &[
+    "Copy",
+    "Display",
+    "Eq",
+    "Fn",
+    "FnMut",
+    "FnOnce",
+    "Hash",
+    "IntoIterator",
+    "Iterator",
+    "Ord",
+    "PartialEq",
+    "PartialOrd",
+    "ToString",
+];
 /// Traits that say something about a value, and give it no methods.
 const AUTO: &[&str] = &["Send", "Sync", "Unpin", "UnwindSafe", "RefUnwindSafe", "Sized"];
 
@@ -1668,7 +1681,7 @@ impl Importer {
 
             // A list for one of `is_array` is passed as an array, which can be `Copy`.
             let known = asked.iter().filter_map(|b| bound(b)).filter(|b| !(g.is_array && b.trait_ == "Copy"));
-            traits.extend(known.filter_map(|b| self.asked_trait(&scope.docs, &b, true)));
+            traits.extend(known.filter_map(|b| self.asked_trait(&scope.docs, &g.name, &b, true)));
 
             if !traits.is_empty() {
                 bounds.push(Bound { param: g.name.clone(), traits, places: vec![], items: vec![] });
@@ -1706,21 +1719,20 @@ impl Importer {
     }
 
     /// The name of a trait that a function asks for, if it can be known here which
-    /// types don't have it. `far`: also one of another crate.
-    fn asked_trait(&mut self, docs: &Rc<Docs>, asked: &Bounded, far: bool) -> Option<String> {
+    /// types don't have it. `own` is the type parameter. `far`: also one of another crate.
+    fn asked_trait(&mut self, docs: &Rc<Docs>, own: &str, asked: &Bounded, far: bool) -> Option<String> {
         let id = asked.id?;
         let declared = docs.declared(id)?;
 
         if STD.contains(&declared.path[0].as_str()) {
-            let is_known = ASKED_OF_STD.contains(&asked.trait_.as_str());
+            // `T: PartialEq<Q>` compares with another type.
+            let is_other = asked.trait_.starts_with("Partial") && has_type_args(asked, own);
+            let is_known = ASKED_OF_STD.contains(&asked.trait_.as_str()) && !is_other;
             return is_known.then(|| self.trait_path(docs, id)).flatten().map(|p| asked_name(&p));
         }
 
         // The impls of a `From<T>` can be in the crate of the `T`.
-        let args =
-            asked.args.and_then(|a| a.get("angle_bracketed")?.get("args")).map(|a| a.items()).unwrap_or_default();
-
-        if !(declared.own || far) || args.iter().any(|a| a.get("lifetime").is_none()) {
+        if !(declared.own || far) || has_type_args(asked, "") {
             return None;
         }
 
@@ -1735,6 +1747,30 @@ impl Importer {
         }
 
         Some(name)
+    }
+
+    /// What the `where` of a method asks of the type parameters around it, as in
+    /// `where K: Ord`. One of the method itself can have the same name.
+    fn asked_around(&mut self, data: &Json, scope: &Scope) -> Vec<(String, String)> {
+        let own = type_params(data);
+        let mut out = Vec::new();
+
+        for (t, bounds) in predicates(data) {
+            let generic = t.get("generic").and_then(Json::str);
+
+            if generic.is_none_or(|g| own.iter().any(|p| p.0 == g)) {
+                continue;
+            }
+
+            let Ok(RustTy::Param(param)) = self.ty(t, scope) else { continue };
+
+            for b in bounds.iter().filter_map(bound) {
+                let tr = self.asked_trait(&scope.docs, generic.unwrap_or_default(), &b, true);
+                out.extend(tr.map(|tr| (param.clone(), tr)));
+            }
+        }
+
+        out
     }
 
     /// The types that have this trait. Only its own crate can give it to those of
@@ -1752,7 +1788,7 @@ impl Importer {
             let mut params = HashMap::new();
 
             for (own, bounds) in bounds_of(imp) {
-                let traits = bounds.iter().filter_map(|b| self.asked_trait(docs, &bound(b)?, false)).collect();
+                let traits = bounds.iter().filter_map(|b| self.asked_trait(docs, &own, &bound(b)?, false)).collect();
                 params.insert(own, traits);
             }
 
@@ -2582,7 +2618,17 @@ impl Importer {
             }
         }
 
-        let mut fns = Vec::new();
+        // `impl<K: Ord, V> BTreeMap<K, V>`: a call of its methods asks this of the `K`.
+        let asked_of_all = if blanket { vec![] } else { bounds_of(imp) };
+        let of_all: Vec<Vec<String>> = params
+            .iter()
+            .map(|param| {
+                let bounds = asked_of_all.iter().filter(|(p, _)| p == param).flat_map(|(_, bounds)| bounds);
+                bounds.filter_map(|b| self.asked_trait(&p.docs, param, &bound(b)?, true)).collect()
+            })
+            .collect();
+        // The methods that ask the same are in one `impl`.
+        let mut fns: Vec<(Vec<Vec<String>>, Vec<FnDef>)> = Vec::new();
 
         for (item, scope) in found {
             let n = name(item).to_string();
@@ -2641,23 +2687,36 @@ impl Importer {
             taken.entry(n).or_default().push((trait_id, of.clone()));
             self.refused.remove(&first);
             self.crates.fns.insert(format!("{}.{key}", p.name), vec![f]);
-            fns.push(def);
+
+            let mut asked = of_all.clone();
+
+            let by_method = self.asked_around(data, &scope);
+
+            for (param, traits) in params.iter().zip(&mut asked) {
+                traits.extend(by_method.iter().filter(|(p, _)| p == param).map(|(_, tr)| tr.clone()));
+                traits.sort();
+                traits.dedup();
+            }
+
+            match fns.iter_mut().find(|(a, _)| *a == asked) {
+                Some((_, same)) => same.push(def),
+                None => fns.push((asked, vec![def])),
+            }
         }
 
-        if fns.is_empty() {
-            return Ok(());
+        for (asked, fns) in fns {
+            let bounds = params.iter().zip(asked);
+            self.items.push(Stmt::Impl(ImplDef {
+                trait_name: None,
+                ty: written_type(&of),
+                bounds: bounds
+                    .map(|(p, traits)| Bound { param: p.clone(), traits, places: vec![], items: vec![] })
+                    .collect(),
+                items: vec![Stmt::Fns { rec: false, fns }],
+                span: self.span.clone(),
+            }));
         }
 
-        self.items.push(Stmt::Impl(ImplDef {
-            trait_name: None,
-            ty: written_type(&of),
-            bounds: params
-                .into_iter()
-                .map(|param| Bound { param, traits: vec![], places: vec![], items: vec![] })
-                .collect(),
-            items: vec![Stmt::Fns { rec: false, fns }],
-            span: self.span.clone(),
-        }));
         Ok(())
     }
 
@@ -2739,16 +2798,24 @@ fn bounds_of(data: &Json) -> Vec<(String, Vec<&Json>)> {
         let own = name(p);
         let mut bounds: Vec<&Json> = about.get("bounds").map(|b| b.items()).unwrap_or_default().iter().collect();
 
-        for w in list("where_predicates").iter().filter_map(|w| w.get("bound_predicate")) {
-            if w.get("type").and_then(|t| t.get("generic")).and_then(Json::str) == Some(own) {
-                bounds.extend(w.get("bounds").map(|b| b.items()).unwrap_or_default());
-            }
-        }
-
+        bounds.extend(asked_where(data, own));
         out.push((own.to_string(), bounds));
     }
 
     out
+}
+
+/// What a `where` of this item asks of the type parameter `own`.
+fn asked_where<'j>(data: &'j Json, own: &str) -> Vec<&'j Json> {
+    let is_own = |t: &Json| t.get("generic").and_then(Json::str) == Some(own);
+    predicates(data).filter(|(t, _)| is_own(t)).flat_map(|(_, bounds)| bounds).collect()
+}
+
+/// Each type in the `where` of this item, with its bounds.
+fn predicates(data: &Json) -> impl Iterator<Item = (&Json, &[Json])> {
+    let all = data.get("generics").and_then(|g| g.get("where_predicates")).map(|p| p.items()).unwrap_or_default();
+    let all = all.iter().filter_map(|w| w.get("bound_predicate"));
+    all.filter_map(|w| Some((w.get("type")?, w.get("bounds")?.items())))
 }
 
 /// The name of a type parameter for what is in `own`, if all that a function
@@ -3003,6 +3070,13 @@ fn bound(b: &Json) -> Option<Bounded<'_>> {
     let path = tr.get("path")?.str()?;
     let trait_ = path.rsplit("::").next().unwrap_or(path).to_string();
     Some(Bounded { trait_, id: tr.get("id").and_then(id), args: tr.has("args") })
+}
+
+/// Is there a type in the brackets of this trait, as in `From<T>`? Not if it is `own`.
+fn has_type_args(asked: &Bounded, own: &str) -> bool {
+    let args = asked.args.and_then(|a| a.get("angle_bracketed")?.get("args")).map(|a| a.items()).unwrap_or_default();
+    let is_own = |a: &Json| a.get("type").and_then(|t| t.get("generic")).and_then(Json::str) == Some(own);
+    args.iter().any(|a| a.get("lifetime").is_none() && !is_own(a))
 }
 
 /// `asked Rust.serde.Serialize` for `serde::Serialize`.

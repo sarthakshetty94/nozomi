@@ -1,0 +1,26 @@
+use Rust.std.collections.BTreeMap
+use Rust.std.collections.BinaryHeap
+use Rust.std.collections.HashSet
+use Rust.std.collections.VecDeque
+
+struct Plain
+  x: u32
+
+struct Holder<T> deriving Eq, Ord, Hash
+  item: T
+
+/// Types that lack what a Rust collection asks of its keys and items.
+let main () =
+  let mut floats: BTreeMap<f64, u32> = BTreeMap.new
+  _ = floats.insert 1.5 1
+  let mut pairs: HashSet<(u32, f64?)> = HashSet.new
+  _ = pairs.insert (1, Some 1.5)
+  let mut heap: BinaryHeap<Vector<Plain>> = BinaryHeap.new
+  heap.push [Plain { x: 1 }]
+  let mut held: BTreeMap<Holder<f64>, u32> = BTreeMap.new
+  _ = held.insert (Holder { item: 1.5 }) 1
+  let mut sets: BTreeMap<Set<u32>, u32> = BTreeMap.new
+  _ = sets.insert (Set.from [1]) 1
+  let mut queue: VecDeque<Plain> = VecDeque.new
+  queue.push_back (Plain { x: 1 })
+  print (queue.contains &(Plain { x: 1 }))

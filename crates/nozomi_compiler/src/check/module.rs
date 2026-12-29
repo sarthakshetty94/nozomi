@@ -430,12 +430,14 @@ impl<'a> Checker<'a> {
         for item in items {
             match item {
                 Stmt::Struct(s) => {
+                    let is_library = self.is_library(&s.span);
                     self.structs.insert(
                         s.name.clone(),
                         StructInfo {
                             params: s.generics.clone(),
                             fields: s.fields.iter().map(|(n, t)| (n.clone(), t)).collect(),
                             is_distinct: s.is_distinct,
+                            is_library,
                         },
                     );
                 }

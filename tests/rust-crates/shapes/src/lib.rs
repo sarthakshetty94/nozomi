@@ -271,6 +271,17 @@ impl<'t> Word<'t> {
     }
 }
 
+/// Its `K` isn't the one of a `Table`.
+pub trait Near<K> {
+    fn is_near(&self, key: K, other: K) -> bool
+    where
+        K: Ord,
+    {
+        key == other
+    }
+}
+impl<K, V> Near<u32> for Table<K, V> {}
+
 /// A table, generic in its keys and values.
 #[derive(Debug, Clone, Default)]
 pub struct Table<K, V> {

@@ -1,0 +1,7 @@
+15: error[missing-impl]: `f64` doesn't implement `Ord`, which this Rust function needs
+17: error[missing-impl]: `(u32, f64?)` doesn't implement `Eq`, which this Rust function needs
+17: error[missing-impl]: `(u32, f64?)` doesn't implement `Hash`, which this Rust function needs
+19: error[missing-impl]: `Vector<Plain>` doesn't implement `Ord`, which this Rust function needs
+21: error[missing-impl]: `Holder<f64>` doesn't implement `Ord`, which this Rust function needs
+23: error[missing-impl]: `Set<u32>` doesn't implement `Ord`, which this Rust function needs
+26: error[missing-impl]: `Plain` doesn't implement `PartialEq`, which this Rust function needs

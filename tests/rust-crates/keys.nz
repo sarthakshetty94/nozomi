@@ -1,0 +1,81 @@
+use Rust.shapes.Near
+use Rust.shapes.Table
+use Rust.std.cell.Cell
+use Rust.std.collections.BTreeMap
+use Rust.std.collections.BTreeSet
+use Rust.std.collections.BinaryHeap
+use Rust.std.collections.HashSet
+use Rust.std.collections.VecDeque
+use Rust.std.time.Duration
+
+struct Place deriving Eq, Ord, Hash
+  row: u32
+  name: String
+
+enum Kind deriving Eq, Ord, Hash
+  | Empty
+  | Full Place
+
+struct Holder<T> deriving Eq, Ord, Hash
+  item: T
+
+/// It has a float, and an order of its own.
+struct Weight
+  kilos: f64
+
+impl Eq for Weight
+  let eq &self other = self.cmp other == 0
+
+impl Ord for Weight
+  let cmp &self other = self.kilos.total_cmp other.kilos
+
+/// The keys are what the caller says.
+let count_in<K: Ord> (all: &mut BTreeMap<K, u32>) (key: K) =
+  _ = all.insert key 1
+  all.len
+
+/// Types that have what a Rust collection asks of its keys and items.
+let main () =
+  let mut names: BTreeMap<(String, u32?), f64> = BTreeMap.new
+  _ = names.insert ("b", None) 0.5
+  _ = names.insert ("a", Some 1) 1.5
+  print "#{names:?}"
+
+  let mut lists: BTreeSet<Vector<Result<u8, char>>> = BTreeSet.new
+  _ = lists.insert [Ok 1, Err 'x']
+  print lists.len
+
+  let mut kinds: BTreeMap<Kind, u32> = BTreeMap.new
+  print (count_in &mut kinds (Kind.Full (Place { row: 1, name: "a" })))
+  print (count_in &mut kinds Kind.Empty)
+
+  let mut held: HashSet<Holder<bool>> = HashSet.new
+  _ = held.insert (Holder { item: true })
+  print (held.contains &(Holder { item: false }))
+
+  let mut heap: BinaryHeap<Weight> = BinaryHeap.new
+  heap.push (Weight { kilos: 1.5 })
+  heap.push (Weight { kilos: 2.5 })
+  print "#{heap.pop.map fun w -> w.kilos:?}"
+
+  // A type of Rust, and one with a type of Rust in it.
+  let mut times: HashSet<Duration> = HashSet.new
+  _ = times.insert (Duration.from_secs 1)
+  let mut cells: BTreeSet<Vector<Cell<u32>>> = BTreeSet.new
+  _ = cells.insert [Cell.new 1]
+  print "#{times.len} #{cells.len}"
+
+  // `contains` only compares, and the other methods ask nothing.
+  let mut queue: VecDeque<f64> = VecDeque.new
+  queue.push_back 1.5
+  print (queue.contains &1.5)
+  let mut sets: VecDeque<Set<u32>> = VecDeque.new
+  sets.push_back (Set.from [1])
+  print sets.len
+  let floats: BTreeMap<f64, u32> = BTreeMap.new
+  print floats.len
+
+  // The keys of the table are floats, and this asks for the order of something else.
+  let mut table: Table<f64, u32> = Table.new
+  _ = table.put 1.5 1
+  print (table.is_near 1 2)

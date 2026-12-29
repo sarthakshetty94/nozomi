@@ -198,6 +198,7 @@ struct StructInfo<'a> {
     params: Vec<String>,
     fields: Vec<(String, &'a Type)>,
     is_distinct: bool,
+    is_library: bool,
 }
 
 struct VariantSig {

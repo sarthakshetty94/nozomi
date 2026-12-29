@@ -11,6 +11,15 @@ pub(super) struct Operator {
     waits: Vec<Deferred>,
 }
 
+/// What Nozomi calls this trait of Rust's library.
+fn own_name(tr: &str) -> &str {
+    match tr {
+        "PartialEq" => "Eq",
+        "PartialOrd" => "Ord",
+        _ => tr,
+    }
+}
+
 /// The types that Rust has one of its own for.
 const RUST_HAS: [&str; 6] = ["String", "Vector", "Option", "Result", "Map", "Range"];
 
@@ -104,7 +113,10 @@ impl<'a> Checker<'a> {
         let is_own = is_list || matches!(name, "()" | "String" | "Option" | "Result" | "Range") || is_scalar(name);
 
         if !is_own {
-            return true;
+            // A type of the program has these in Rust only if it has them here.
+            let here = own_name(tr);
+            let is_same = matches!(here, "Eq" | "Ord" | "Hash") && self.is_our_own(&t);
+            return !is_same || self.implements(&t, here) != Some(false);
         }
 
         let all = || parts.iter().all(|t| self.may_have_of_std(t, tr));
@@ -117,6 +129,8 @@ impl<'a> Checker<'a> {
                 !is_list && name != "Range" && !has_text && all()
             }
             "Eq" => !is_float && all(),
+            "PartialEq" => all(),
+            "PartialOrd" => (name == "Vector" || !is_list) && name != "Range" && all(),
             "Hash" => !is_float && (name == "Vector" || !is_list) && all(),
             "Ord" => !is_float && (name == "Vector" || !is_list) && name != "Range" && all(),
             "Fn" | "FnMut" | "FnOnce" => false,
@@ -128,15 +142,25 @@ impl<'a> Checker<'a> {
 
     pub(super) fn no_rust_trait(&mut self, t: &Ty, tr: &str, span: &Span) {
         let (shown, short) = (self.show(t), crate::link::short_name(tr));
-        let lacks = self.first_without_derive(t).filter(|_| !is_of_std(tr));
+        let lacks = self.first_without_derive(t);
+        let here = own_name(short);
+        let is_fixed = |name: &String| {
+            let has_it = self.impls.get(name).is_some_and(|all| all.iter().any(|t| t == here));
+            has_it || self.structs.get(name).is_some_and(|s| s.is_library)
+        };
+        let lacks = lacks.filter(|name| !is_of_std(tr) || DERIVABLE.contains(&here) && !is_fixed(name));
         let e = self.error(
             "missing-impl",
             span,
             format!("`{shown}` doesn't implement `{short}`, which this Rust function needs"),
         );
-        e.help = lacks.map(|name| {
-            format!("if a crate has a derive for `{short}`, add it to `{name}`: `deriving Rust.<crate>.{short}`")
-        });
+        e.help = match lacks {
+            Some(name) if !is_of_std(tr) => Some(format!(
+                "if a crate has a derive for `{short}`, add it to `{name}`: `deriving Rust.<crate>.{short}`"
+            )),
+            Some(name) => Some(format!("add it to `{name}`: `deriving {here}`")),
+            None => None,
+        };
     }
 
     /// A type of the program in this one that has no Rust derive.

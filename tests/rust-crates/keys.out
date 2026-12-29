@@ -1,0 +1,11 @@
+{("a", Some(1)): 1.5, ("b", None): 0.5}
+1
+1
+2
+false
+Some 2.5
+1 1
+true
+1
+0
+false
