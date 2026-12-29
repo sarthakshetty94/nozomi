@@ -402,11 +402,11 @@ isn't an `Item` of the other, unless both take it from the same Rust crate.
 - `check` doesn't know everything that a Rust function wants of its arguments. It finds
   a value of Nozomi's own type that lacks a trait of the crate, or one of `Copy`,
   `Display`, `ToString`, `Eq`, `Ord`, `Hash`, `Iterator`, `IntoIterator` and `Fn`. This
-  also goes for what a method wants of its type, such as the `Ord` keys of a `BTreeMap`.
+  also goes for what a method wants of its type, such as the `Ord` keys of a `BTreeMap`,
+  and of the items in a list, such as `Ord` in `par_sort`.
   The rest is found by `run` and `build`:
   - other traits of Rust's library, such as `Debug`, and those with a type in their
     brackets, such as `Into<T>`;
-  - what a function wants of the items in a list or an iterator, such as `Ord` in `par_sort`;
   - values of a type from a crate, or of one with a Rust derive;
   - a function of yours without types in its signature that passes its argument on;
   - text where only one of `&str` and `String` will do;

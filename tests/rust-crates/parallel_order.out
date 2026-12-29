@@ -1,0 +1,5 @@
+[1, 2, 3] Some 3
+Some "a"
+[Place { row: 1, name: "b" }, Place { row: 2, name: "a" }]
+[1s, 2s]
+2

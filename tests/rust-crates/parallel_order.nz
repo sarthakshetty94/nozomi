@@ -1,0 +1,27 @@
+use Rust.rayon.prelude.*
+use Rust.std.time.Duration
+
+struct Place deriving Ord, Eq, Debug
+  row: u32
+  name: String
+
+/// Items that Rust can put in order.
+let main () =
+  let mut numbers: Vector<u32> = [3, 1, 2]
+  numbers.par_sort
+  print "#{numbers:?} #{numbers.into_par_iter.max:?}"
+
+  let names = ["b", "a"]
+  print "#{names.into_par_iter.min:?}"
+
+  let mut places = [Place { row: 2, name: "a" }, Place { row: 1, name: "b" }]
+  places.par_sort_unstable
+  print "#{places:?}"
+
+  let mut times = [Duration.from_secs 2, Duration.from_secs 1]
+  times.par_sort
+  print "#{times:?}"
+
+  // Counting asks nothing.
+  let floats: Vector<f64> = [1.5, 0.5]
+  print floats.into_par_iter.count

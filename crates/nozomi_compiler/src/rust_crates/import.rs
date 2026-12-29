@@ -1763,7 +1763,8 @@ impl Importer {
     }
 
     /// What the `where` of a method asks of the type parameters around it, as in
-    /// `where K: Ord`. One of the method itself can have the same name.
+    /// `where K: Ord` and `where Self::Item: Ord`. One of the method itself can have
+    /// the same name.
     fn asked_around(&mut self, data: &Json, scope: &Scope) -> Vec<(String, String)> {
         let own = type_params(data);
         let mut out = Vec::new();
@@ -1771,7 +1772,12 @@ impl Importer {
         for (t, bounds) in predicates(data) {
             let generic = t.get("generic").and_then(Json::str);
 
-            if generic.is_none_or(|g| own.iter().any(|p| p.0 == g)) {
+            let is_around = match generic {
+                Some(g) => !own.iter().any(|p| p.0 == g),
+                None => t.get("qualified_path").is_some(),
+            };
+
+            if !is_around {
                 continue;
             }
 
@@ -2014,6 +2020,17 @@ impl Importer {
             def.unit_param = false;
             def.params.insert(0, self.param("self".into(), &f.params[0]));
             add_generics(&mut def, &mut f, &of, &bounds);
+
+            for (param, tr) in self.asked_around(inner(item).1, scope) {
+                if !def.generics.contains(&param) {
+                    continue;
+                }
+
+                match def.bounds.iter_mut().find(|b| b.param == param) {
+                    Some(b) => b.traits.push(tr),
+                    None => def.bounds.push(Bound { param, traits: vec![tr], places: vec![], items: vec![] }),
+                }
+            }
 
             // `impl<T: Send> IntoParallelIterator for Vec<T>`
             for (tr, shared) in [("Send", false), ("Sync", true)] {

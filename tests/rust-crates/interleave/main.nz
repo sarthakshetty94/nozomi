@@ -13,3 +13,5 @@ let main () =
   for (x, y) in xs.clone.zip_eq ["one", "three"]
     print "#{x} #{y}"
   print "#{names.clone.cartesian_product [true, false] |> .collect:?}"
+  for x in [2, 1, 2u32].unique
+    print x

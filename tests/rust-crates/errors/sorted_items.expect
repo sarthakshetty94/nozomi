@@ -1,0 +1,4 @@
+9: error[missing-impl]: `f64` doesn't implement `Ord`, which this Rust function needs
+11: error[missing-impl]: `Plain` doesn't implement `Ord`, which this Rust function needs
+12: error[missing-impl]: `f64` doesn't implement `Ord`, which this Rust function needs
+13: error[missing-impl]: `Plain` doesn't implement `Ord`, which this Rust function needs

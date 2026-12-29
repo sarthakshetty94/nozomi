@@ -1,0 +1,13 @@
+use Rust.rayon.prelude.*
+
+struct Plain
+  x: u32
+
+/// Items that lack what a Rust function asks of them.
+let main () =
+  let mut floats: Vector<f64> = [1.5, 0.5]
+  floats.par_sort
+  let mut plain = [Plain { x: 1 }]
+  plain.par_sort_unstable
+  print floats.into_par_iter.max.is_some
+  print plain.into_par_iter.min.is_some
