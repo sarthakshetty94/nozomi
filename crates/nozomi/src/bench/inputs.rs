@@ -67,7 +67,7 @@ pub const FLAGSHIP: &[Flagship] = &[
     Flagship {
         name: "http_echo",
         input_file: None,
-        caveats: "The server and its clients are in one program, and understand only as much HTTP as this test needs. All have the same connections and requests. Nozomi and Go have light tasks on all processors. Rust and C++ come without them, so they have a thread for each connection. Python has tasks on one processor.",
+        caveats: "The server and its clients are in one program, and understand only as much HTTP as this test needs. All have the same connections and requests. Nozomi and Go have light tasks on all processors. Rust and C++ come without them, so they have a thread for each connection. Such a thread waits for its own connection, while light tasks ask the system which of many has something new, and that takes more of the system's time. Python has tasks on one processor.",
         libraries: "`hyper` is a whole HTTP server.",
     },
     Flagship {
@@ -97,7 +97,7 @@ pub const FLAGSHIP: &[Flagship] = &[
     Flagship {
         name: "k_nucleotide",
         input_file: Some("k_nucleotide.txt"),
-        caveats: "From the Benchmarks Game, with a smaller input. All pack a part into one number, count with the map that their language comes with, and use one thread. Rust has a hash function of its own in the program, since the one it comes with takes about three times as long here.",
+        caveats: "From the Benchmarks Game, with a smaller input. All pack a part into one number, count with the map that their language comes with, and use one thread. Rust has a hash function of its own in the program, since the one it comes with takes about three times as long here. Nozomi's map also keeps the order of its keys, and every count is checked for overflow. Rust's does neither.",
         libraries: "",
     },
     Flagship {
