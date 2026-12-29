@@ -1179,6 +1179,43 @@ let main () =
     assert!(kilobytes < 50_000, "{kilobytes} KB");
 }
 
+/// What a task prints is out before it waits, also if other threads print and wait meanwhile.
+/// The program goes on once this test has seen all lines.
+#[test]
+fn a_task_that_waits_has_written_its_lines() {
+    let source = r##"
+let main () =
+  par for i in 0..4u32
+    for round in 0..200u32
+      print "#{i} #{round}"
+      _ = await Time.sleep (Time.micros 1)
+
+    let mut rounds: u32 = 0
+
+    while !(Fs.exists "seen")
+      _ = await Time.sleep (Time.millis 5)
+      rounds += 1
+
+      if rounds == 4000 then
+        print "nobody has seen the lines"
+        break
+"##;
+    let folder = std::cell::RefCell::new(PathBuf::new());
+    let start = |command: &mut Command| {
+        let mut child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        let mut out = BufReader::new(child.stdout.take().unwrap()).lines().map(Result::unwrap);
+        let mut lines: Vec<String> = out.by_ref().take(4 * 200).collect();
+        std::fs::write(folder.borrow().join("seen"), "").unwrap();
+        lines.extend(out);
+        lines.sort();
+        Output { stdout: lines.join("\n").into_bytes(), ..child.wait_with_output().unwrap() }
+    };
+    let mut expected: Vec<String> = (0..4).flat_map(|i| (0..200).map(move |round| format!("{i} {round}"))).collect();
+    expected.sort();
+    let out = both("waits", source, |work| *folder.borrow_mut() = work.to_path_buf(), start);
+    assert_eq!(said(&out), expected.join("\n"));
+}
+
 /// The program of issue #253: only the suffix says what `f` takes.
 #[test]
 fn a_suffix_gives_a_parameter_its_type() {

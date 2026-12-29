@@ -1181,7 +1181,7 @@ impl{args} nz::Show for {name}{args} {{
     }
 
     fn main(&mut self, p: &Program) {
-        put!(self, "/// The name of the program.\nconst HIDDEN_ARGUMENTS: usize = 1;\n");
+        put!(self, "/// The name of the program.\nconst HIDDEN_ARGUMENTS: usize = 1;\nconst USES_CRATES: bool = {};\n", p.crates.is_used());
         put!(self, "fn main() {{\n    nz::start(|| {{\n");
         let is_switch = |a: &MainArg| a.flag && a.ty == Ty::Bool;
         let parameters: Vec<_> = (p.args.iter())
@@ -1236,7 +1236,7 @@ impl{args} nz::Show for {name}{args} {{
 
     /// The test with the number that the program is given.
     fn tests(&mut self, p: &Program) {
-        put!(self, "/// The name of the program, the number of the test, and what `Test.check` is asked for.\nconst HIDDEN_ARGUMENTS: usize = 3;\n");
+        put!(self, "/// The name of the program, the number of the test, and what `Test.check` is asked for.\nconst HIDDEN_ARGUMENTS: usize = 3;\nconst USES_CRATES: bool = {};\n", p.crates.is_used());
         put!(self, "fn main() {{\n    nz::start(|| {{\n        match std::env::args().nth(1).as_deref() {{\n");
 
         for (i, name) in p.tests.iter().enumerate() {

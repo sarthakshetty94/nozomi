@@ -3,7 +3,7 @@
 // of them can go on. `std/net.nz` holds a socket as a pointer to its `Socket`.
 
 use std::io;
-use std::mem::ManuallyDrop;
+use std::mem::{ManuallyDrop, MaybeUninit};
 use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
@@ -475,13 +475,14 @@ mod events {
     /// Closing the file does it.
     pub fn forget(_queue: i32, _file: i32) {}
     pub fn look(queue: i32, time: Option<Duration>, mut each: impl FnMut(*const Socket, usize, bool)) {
-        let none = Event { file: 0, filter: 0, flags: 0, more: 0, data: 0, socket: std::ptr::null() };
-        let mut events = [none; 256];
+        let mut events = [const { MaybeUninit::<Event>::uninit() }; 256];
         let time = time.map(|t| Time { seconds: t.as_secs() as i64, nanos: t.subsec_nanos().into() });
         let time = time.as_ref().map_or(std::ptr::null(), std::ptr::from_ref);
-        let count = unsafe { kevent(queue, std::ptr::null(), 0, events.as_mut_ptr(), 256, time) };
+        let count = unsafe { kevent(queue, std::ptr::null(), 0, events.as_mut_ptr().cast(), 256, time) };
 
         for e in &events[..count.max(0) as usize] {
+            // SAFETY: the system has filled this many.
+            let e = unsafe { e.assume_init_ref() };
             each(e.socket, if e.filter == FOR_READ { READ } else { WRITE }, e.flags & AT_END != 0);
         }
     }
@@ -526,12 +527,14 @@ mod events {
         unsafe { epoll_ctl(queue, 2, file, std::ptr::null_mut()) };
     }
     pub fn look(queue: i32, time: Option<Duration>, mut each: impl FnMut(*const Socket, usize, bool)) {
-        let mut events = [Event { what: 0, socket: 0 }; 256];
+        let mut events = [const { MaybeUninit::<Event>::uninit() }; 256];
         // Never too early.
         let millis = time.map_or(-1, |t| t.as_micros().div_ceil(1000).min(1 << 30) as i32);
-        let count = unsafe { epoll_wait(queue, events.as_mut_ptr(), 256, millis) };
+        let count = unsafe { epoll_wait(queue, events.as_mut_ptr().cast(), 256, millis) };
 
-        for &Event { what, socket } in &events[..count.max(0) as usize] {
+        for e in &events[..count.max(0) as usize] {
+            // SAFETY: the system has filled this many.
+            let Event { what, socket } = unsafe { e.assume_init() };
             let is_over = what & (ERROR | HANG_UP) != 0;
 
             if is_over || what & (IN | PEER_DONE) != 0 {

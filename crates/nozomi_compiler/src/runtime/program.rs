@@ -35,7 +35,13 @@ fn write_parts(mut parts: &mut [std::io::IoSlice]) -> std::io::Result<()> {
     Ok(())
 }
 pub fn flush() {
-    flush_out(&mut OUT.lock().unwrap());
+    let o = &mut *OUT.lock().unwrap();
+
+    // Tasks do this each time they have to wait, and all threads need the lock. A Rust crate
+    // prints without telling us.
+    if crate::USES_CRATES || !o.text.is_empty() {
+        flush_out(o);
+    }
 }
 pub fn line() -> String {
     super::string_with_capacity(64)
