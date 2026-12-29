@@ -1,0 +1,8 @@
+13: error[missing-impl]: `u8` doesn't implement `Into<shapes::Remark>`, which this Rust function needs
+14: error[missing-impl]: `Plain` doesn't implement `Into<shapes::Remark>`, which this Rust function needs
+15: error[missing-impl]: `Vector<String?>` doesn't implement `Into<shapes::Remark>`, which this Rust function needs
+17: error[missing-impl]: `Vector<f64>` doesn't implement `AsRef<[u8]>`, which this Rust function needs
+20: error[type-mismatch]: expected `String`, found `u8`
+23: error[type-mismatch]: expected `u32`, found `u8`
+24: error[missing-impl]: adding items of type `String` can't give a `String`
+27: error[missing-impl]: multiplying items of type `u32` can't give a `f64`

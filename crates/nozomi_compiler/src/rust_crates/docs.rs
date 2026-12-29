@@ -306,6 +306,23 @@ impl Docs {
         let prefix = format!("{path}::");
         self.at.keys().filter_map(move |p| p.strip_prefix(&prefix)).filter(|n| !n.contains("::"))
     }
+    /// The impls of `From` and `Into`: what is made into what, and the impl.
+    pub fn conversions(&self) -> impl Iterator<Item = (&Json, &Json, &Json)> {
+        let all = self.index.values().map(inner).filter(|(kind, _)| *kind == "impl");
+
+        all.filter_map(|(_, imp)| {
+            // Each type has the `impl<T> From<T> for T` of Rust's library.
+            let tr = imp.has("trait").filter(|_| imp.has("blanket_impl").is_none())?;
+            let path = &self.declared(tr.get("id").and_then(id)?)?.path;
+            let (of, arg) = (imp.get("for")?, super::import::only_type_arg(tr.has("args"))?);
+
+            match (path.get(1)?.as_str(), path.last()?.as_str()) {
+                ("convert", "From") => Some((arg, of, imp)),
+                ("convert", "Into") => Some((of, arg, imp)),
+                _ => None,
+            }
+        })
+    }
     fn find_operators(&self) -> Vec<(Id, &'static str)> {
         let key = |item: &Json| {
             let tr = inner(item).1.has("trait")?;

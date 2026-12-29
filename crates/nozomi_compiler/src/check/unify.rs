@@ -455,7 +455,7 @@ impl<'a> Checker<'a> {
 
             for (name, ty) in &b.items {
                 let ty = self.conv_type(ty, names, span);
-                let is_there = self.trait_item(&b.traits, name).is_some();
+                let is_there = name.starts_with(ASKED) || self.trait_item(&b.traits, name).is_some();
 
                 if !is_there {
                     self.no_item(&Ty::Param(p), name, span);
@@ -606,6 +606,8 @@ impl<'a> Checker<'a> {
                     args.iter().for_each(|t| self.free_vars(t, &mut locked));
                     self.free_vars(is, &mut locked);
                 }
+                // A function without annotations stays open to every type.
+                Deferred::Impl { tr: name, .. } | Deferred::Item { name, .. } if name.starts_with(ASKED) => {}
                 Deferred::Item { of, result, .. } => {
                     self.free_vars(of, &mut locked);
                     self.free_vars(result, &mut locked);
@@ -618,8 +620,6 @@ impl<'a> Checker<'a> {
                     self.free_vars(a, &mut locked);
                     self.free_vars(b, &mut locked);
                 }
-                // A function without annotations stays open to every type.
-                Deferred::Impl { tr, .. } if tr.starts_with(ASKED) => {}
                 Deferred::Impl { ty, .. } | Deferred::Logic { sides: ty, .. } => self.free_vars(ty, &mut locked),
                 Deferred::Variant { ty, payload, .. } => {
                     self.free_vars(ty, &mut locked);

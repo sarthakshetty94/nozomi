@@ -1,0 +1,28 @@
+use Rust.rayon.prelude.*
+use Rust.shapes.Remark
+use Rust.shapes.count_bytes
+use Rust.std.collections.BTreeMap
+use Rust.std.collections.HashSet
+
+struct Plain
+  x: u32
+
+/// Values that Rust can't make into what a function asks for.
+let main () =
+  let small: u8 = 5
+  print (Remark.new small).text
+  print (Remark.new (Plain { x: 1 })).text
+  print (Remark.new [Some "a"]).text
+  let floats: Vector<f64> = [1.5]
+  print (count_bytes floats)
+  let mut names: BTreeMap<String, u32> = BTreeMap.new
+  _ = names.insert "a" 1
+  print (names.contains_key &small)
+  let mut numbers: HashSet<u32> = HashSet.new
+  _ = numbers.insert 5
+  print (numbers.contains &small)
+  let total: String = ["a", "b"].into_par_iter.sum
+  print total
+  let whole: Vector<u32> = [1, 2]
+  let product: f64 = whole.into_par_iter.product
+  print product

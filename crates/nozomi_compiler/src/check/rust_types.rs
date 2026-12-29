@@ -42,11 +42,9 @@ impl<'a> Checker<'a> {
     pub(super) fn may_have(&self, t: &Ty, tr: &str, asked: &mut Vec<(Ty, String)>) -> bool {
         let t = self.resolve(t);
 
-        if is_of_std(tr) {
-            return self.may_have_of_std(&t, crate::link::short_name(tr));
-        }
-
-        let Some(all) = self.rust_traits.and_then(|traits| traits.get(tr)) else { return true };
+        let Some(all) = self.rust_traits.and_then(|traits| traits.get(tr)) else {
+            return !is_of_std(tr) || self.may_have_of_std(&t, crate::link::short_name(tr));
+        };
         let question = (t, tr.to_string());
 
         if asked.contains(&question) {
@@ -140,6 +138,63 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// What a Rust function asks of two types together.
+    pub(super) fn rust_relation(&mut self, t: &Ty, tr: &str, other: &Ty, span: &Span) {
+        let is_fine = if tr == "Borrow" { self.may_be_same(t, other) } else { self.may_add_up(t, other) };
+
+        if is_fine {
+            return;
+        }
+
+        let is_number =
+            |t: &Ty| matches!(self.resolve(t), Ty::Con(n, _) if is_scalar(&n) && n != "bool" && n != "char");
+        let are_numbers = is_number(t) && is_number(other);
+        let [t, other] = [t, other].map(|t| self.show(t));
+
+        if tr == "Borrow" {
+            let e = self.error("type-mismatch", span, format!("expected `{other}`, found `{t}`"));
+            e.label = Some(format!("this looks for a `{t}` where each one is a `{other}`"));
+            return;
+        }
+
+        let how = if tr == "Sum" { "adding" } else { "multiplying" };
+        let message = format!("{how} items of type `{other}` can't give a `{t}`");
+        let help = match are_numbers {
+            true => format!("the total has the type of the items: make each one a `{t}` first"),
+            false => "this works for numbers".into(),
+        };
+        self.error("missing-impl", span, message).help = Some(help);
+    }
+
+    /// `false` if these surely are two types.
+    fn may_be_same(&self, a: &Ty, b: &Ty) -> bool {
+        let (a, b) = (self.resolve(a), self.resolve(b));
+
+        match (&a, &b) {
+            _ if !self.is_our_own(&a) || !self.is_our_own(&b) => true,
+            (Ty::Con(n, xs), Ty::Con(m, ys)) => n == m && xs.iter().zip(ys).all(|(x, y)| self.may_be_same(x, y)),
+            (Ty::Tuple(xs), Ty::Tuple(ys)) => {
+                xs.len() == ys.len() && xs.iter().zip(ys).all(|(x, y)| self.may_be_same(x, y))
+            }
+            _ => false,
+        }
+    }
+
+    /// `false` if Rust surely can't add up or multiply these items to such a total.
+    fn may_add_up(&self, total: &Ty, item: &Ty) -> bool {
+        let (total, item) = (self.resolve(total), self.resolve(item));
+
+        match (&total, &item) {
+            _ if !self.is_our_own(&total) || !self.is_our_own(&item) => true,
+            // The first `None` or `Err` is the total.
+            (Ty::Con(n, xs), Ty::Con(m, ys)) if n == m && matches!(n.as_str(), "Option" | "Result") => {
+                self.may_add_up(&xs[0], &ys[0])
+            }
+            (Ty::Con(n, _), Ty::Con(m, _)) => n == m && (is_int(&total) || FLOATS.contains(&n.as_str())),
+            _ => false,
+        }
+    }
+
     pub(super) fn no_rust_trait(&mut self, t: &Ty, tr: &str, span: &Span) {
         let (shown, short) = (self.show(t), crate::link::short_name(tr));
         let lacks = self.first_without_derive(t);
@@ -148,6 +203,12 @@ impl<'a> Checker<'a> {
             let has_it = self.impls.get(name).is_some_and(|all| all.iter().any(|t| t == here));
             has_it || self.structs.get(name).is_some_and(|s| s.is_library)
         };
+        let all = self.rust_traits.filter(|_| tr.contains('<')).and_then(|traits| traits.get(tr));
+        let mut takes: Vec<String> = all.into_iter().flatten().filter_map(taken).collect();
+        // Text comes first, and the types of the crate come last.
+        takes.sort_by_key(|n| (n != "String", !is_scalar(n), n.starts_with('('), n.clone()));
+        takes.dedup();
+        let takes: Vec<String> = takes.iter().map(|n| format!("`{n}`")).collect();
         let lacks = lacks.filter(|name| !is_of_std(tr) || DERIVABLE.contains(&here) && !is_fixed(name));
         let e = self.error(
             "missing-impl",
@@ -159,6 +220,7 @@ impl<'a> Checker<'a> {
                 "if a crate has a derive for `{short}`, add it to `{name}`: `deriving Rust.<crate>.{short}`"
             )),
             Some(name) => Some(format!("add it to `{name}`: `deriving {here}`")),
+            None if !takes.is_empty() => Some(format!("it takes {}", few(&takes))),
             None => None,
         };
     }
@@ -516,6 +578,19 @@ impl<'a> Checker<'a> {
         let Ty::Fn(params, ret) = self.rust_version("deref", Some(&t), n, span)?.1 else { return None };
         self.expect(&params[0].ty, &t, span);
         Some(*ret)
+    }
+}
+
+/// The name of the type that an impl is for, unless Nozomi has none for it.
+fn taken(of: &Having) -> Option<String> {
+    let Having::Type(name, parts) = of else { return None };
+    let parts = parts.iter().map(taken).collect::<Option<Vec<_>>>()?.join(", ");
+
+    match name.as_str() {
+        "Cow" => None,
+        tuple if tuple.starts_with('(') => Some(format!("({parts})")),
+        _ if parts.is_empty() => Some(name.clone()),
+        _ => Some(format!("{name}<{parts}>")),
     }
 }
 

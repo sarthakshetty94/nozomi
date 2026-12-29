@@ -358,6 +358,14 @@ impl<'a> Checker<'a> {
                 self.expect(&found, &is, &span);
                 None
             }
+            Deferred::Item { of, name, result, span } if name.starts_with(ASKED) => {
+                if self.has_open(&of) || self.has_open(&result) {
+                    return Some(Deferred::Item { of, name, result, span });
+                }
+
+                self.rust_relation(&of, name.trim_start_matches(ASKED), &result, &span);
+                None
+            }
             Deferred::Item { of, name, result, span } => match self.resolve(&of) {
                 Ty::Var(_) => Some(Deferred::Item { of, name, result, span }),
                 of => {

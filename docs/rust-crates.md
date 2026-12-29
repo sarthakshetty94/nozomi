@@ -403,10 +403,12 @@ isn't an `Item` of the other, unless both take it from the same Rust crate.
   a value of Nozomi's own type that lacks a trait of the crate, or one of `Copy`,
   `Display`, `ToString`, `Eq`, `Ord`, `Hash`, `Iterator`, `IntoIterator` and `Fn`. This
   also goes for what a method wants of its type, such as the `Ord` keys of a `BTreeMap`,
-  and of the items in a list, such as `Ord` in `par_sort`.
+  and of the items in a list, such as `Ord` in `par_sort`. It knows what the types of a
+  crate can be made from, as with `Into<Text>`, what has bytes, that only numbers add up,
+  and that a key is looked up by its own type.
   The rest is found by `run` and `build`:
-  - other traits of Rust's library, such as `Debug`, and those with a type in their
-    brackets, such as `Into<T>`;
+  - other traits of Rust's library, such as `Debug`, and most with a type in their
+    brackets, such as `Extend<T>`;
   - values of a type from a crate, or of one with a Rust derive;
   - a function of yours without types in its signature that passes its argument on;
   - text where only one of `&str` and `String` will do;

@@ -1,0 +1,44 @@
+use Rust.rayon.prelude.*
+use Rust.shapes.Remark
+use Rust.shapes.count_bytes
+use Rust.std.collections.BTreeMap
+use Rust.std.collections.HashSet
+use Rust.std.time.Duration
+
+/// The caller says what a note is made from.
+let show text = (Remark.new text).text.clone
+
+/// Is it one of these?
+let is_one<T: Eq + Hash> (all: &HashSet<T>) (x: T) = all.contains &x
+
+/// Values that Rust can make into what a function asks for.
+let main () =
+  print (show "a")
+  print (show 5u32)
+  print (show [1u32, 2])
+  print (show [["a", "b"], ["c"]])
+  print (show true)
+  print (show (Remark.new "again"))
+
+  let bytes: Vector<u8> = [1, 2, 3]
+  print "#{count_bytes bytes} #{count_bytes "text"}"
+
+  // A key is looked up by its own type, or by a borrow of it.
+  let mut names: BTreeMap<String, u32> = BTreeMap.new
+  _ = names.insert "a" 1
+  let name = "a"
+  print "#{names.get "a":?} #{names.contains_key &name}"
+  let mut pairs: HashSet<(u32, Vector<u8>)> = HashSet.new
+  _ = pairs.insert (1, [2])
+  print "#{pairs.contains &(1u32, [2u8])} #{is_one pairs (2, [])}"
+
+  let floats: Vector<f64> = [1.5, 2.0]
+  let total: f64 = floats.clone.into_par_iter.sum
+  let product: f64 = floats.into_par_iter.product
+  print "#{total} #{product}"
+  let some: Vector<u32?> = [Some 1, Some 2]
+  let all: u32? = some.into_par_iter.sum
+  print "#{all:?}"
+  let times = [Duration.from_secs 1, Duration.from_secs 2]
+  let time: Duration = times.into_par_iter.sum
+  print "#{time:?}"

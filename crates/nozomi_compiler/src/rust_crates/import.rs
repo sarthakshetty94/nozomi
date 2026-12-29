@@ -1695,8 +1695,10 @@ impl Importer {
             let known = asked.iter().filter_map(|b| bound(b)).filter(|b| !(g.is_array && b.trait_ == "Copy"));
             traits.extend(known.filter_map(|b| self.asked_trait(&scope.docs, &g.name, &b, true)));
 
-            if !traits.is_empty() {
-                bounds.push(Bound { param: g.name.clone(), traits, places: vec![], items: vec![] });
+            let items = self.related(&g.name, &asked, data, &scope);
+
+            if !traits.is_empty() || !items.is_empty() {
+                bounds.push(Bound { param: g.name.clone(), traits, places: vec![], items });
             }
         }
 
@@ -1741,7 +1743,12 @@ impl Importer {
             // `T: PartialEq<Q>` compares with another type.
             let is_other = asked.trait_.starts_with("Partial") && has_type_args(asked, own);
             let is_known = ASKED_OF_STD.contains(&asked.trait_.as_str()) && !is_other;
-            return is_known.then(|| self.trait_path(docs, id)).flatten().map(|p| asked_name(&p));
+
+            if !is_known {
+                return self.asked_with_type(docs, asked);
+            }
+
+            return self.trait_path(docs, id).map(|p| asked_name(&p));
         }
 
         // The impls of a `From<T>` can be in the crate of the `T`.
@@ -1751,15 +1758,105 @@ impl Importer {
 
         let (home, id) = self.origin(docs, id).ok()?;
         let name = asked_name(&self.trait_path(&home, id)?);
+        Some(self.answered(name, |s| s.impls_of(&home, id)))
+    }
 
+    /// The same for a trait of Rust's library with a type in its brackets, as in
+    /// `Into<Text>` and `AsRef<[u8]>`.
+    fn asked_with_type(&mut self, docs: &Rc<Docs>, asked: &Bounded) -> Option<String> {
+        let of = only_type_arg(asked.args)?;
+
+        if asked.trait_ == "AsRef" {
+            let item = of.get("slice")?.get("primitive")?.str()?;
+            let list = Having::Type("Vector".into(), vec![Having::Type(item.into(), vec![])]);
+            let text = (item == "u8").then(|| Having::Type("String".into(), vec![]));
+            let name = asked_name(&format!("std::convert::AsRef<[{item}]>"));
+            return Some(self.answered(name, |_| text.into_iter().chain([list]).collect()));
+        }
+
+        let path = of.get("resolved_path").filter(|p| !has_types(p.has("args")))?;
+        let (home, id) = self.origin(docs, path.get("id").and_then(id)?).ok()?;
+        let is_type = matches!(inner(home.item(id)?).0, "struct" | "enum");
+
+        if asked.trait_ != "Into" || !is_type || STD.contains(&home.name.as_str()) {
+            return None;
+        }
+
+        let shown = self.trait_path(&home, id)?;
+        let name = format!("{}<{shown}>", asked_name("std::convert::Into"));
+        Some(self.answered(name, |s| s.made_into(&home, id)))
+    }
+
+    /// Keeps the types that have the trait `name`.
+    fn answered(&mut self, name: String, all: impl FnOnce(&mut Self) -> Vec<Having>) -> String {
         if !self.asked.contains_key(&name) {
             // An impl can ask for the same trait again.
             self.asked.insert(name.clone(), vec![]);
-            let all = self.impls_of(&home, id);
+            let all = all(self);
             self.asked.insert(name.clone(), all);
         }
 
-        Some(name)
+        name
+    }
+
+    /// The types that a value of this type of a crate can be made from. Only that crate
+    /// can say so for the types of Rust's library.
+    fn made_into(&mut self, docs: &Rc<Docs>, ty: Id) -> Vec<Having> {
+        if docs.hides_impls {
+            return vec![Having::With(vec![])];
+        }
+
+        let is_it = |t: &Json| t.get("resolved_path").and_then(|p| p.get("id")).and_then(id) == Some(ty);
+        let mut all = Vec::new();
+
+        for (from, into, imp) in docs.conversions() {
+            if is_it(into) {
+                let params = self.params_of(docs, imp);
+                all.push(having(from, &params, docs));
+            }
+        }
+
+        all
+    }
+
+    /// What `own`, a type parameter of a function, has to do with another type: the `Q`
+    /// of `K: Borrow<Q>` with the `K`, and the `S` of `S: Sum<T>` with the `T`.
+    fn related(&mut self, own: &str, bounds: &[&Json], data: &Json, scope: &Scope) -> Vec<(String, Type)> {
+        let mut found = Vec::new();
+
+        for b in bounds.iter().filter_map(|b| bound(b)) {
+            let krate = b.id.and_then(|id| scope.docs.declared(id)).map_or("", |d| d.path[0].as_str());
+
+            let name = match b.trait_.as_str() {
+                "Sum" | "Product" if STD.contains(&krate) => &b.trait_,
+                "Equivalent" if krate == "equivalent" => "Borrow",
+                _ => continue,
+            };
+
+            // `S: Sum<T> + Sum<S>`
+            let other = only_type_arg(b.args).filter(|t| t.get("generic").and_then(Json::str) != Some(own));
+            found.extend(other.map(|t| (name.to_string(), t)));
+        }
+
+        for (t, bounds) in predicates(data) {
+            let is_own = |b: &Bounded| {
+                b.trait_ == "Borrow" && only_type_arg(b.args).and_then(|t| t.get("generic")?.str()) == Some(own)
+            };
+
+            if bounds.iter().filter_map(bound).any(|b| is_own(&b)) {
+                found.push(("Borrow".into(), t));
+            }
+        }
+
+        let mut related = Vec::new();
+
+        for (name, t) in found {
+            if let Ok(t) = self.ty(t, scope) {
+                related.push((format!("{ASKED}{name}"), written_type(&t)));
+            }
+        }
+
+        related
     }
 
     /// What the `where` of a method asks of the type parameters around it, as in
@@ -1804,17 +1901,23 @@ impl Importer {
         for id in ids(docs.item(tr).and_then(|i| inner(i).1.get("implementations"))) {
             let Some(imp) = docs.item(id).map(|i| inner(i).1) else { continue };
             let Some(of) = imp.get("for") else { continue };
-            let mut params = HashMap::new();
-
-            for (own, bounds) in bounds_of(imp) {
-                let traits = bounds.iter().filter_map(|b| self.asked_trait(docs, &own, &bound(b)?, false)).collect();
-                params.insert(own, traits);
-            }
-
+            let params = self.params_of(docs, imp);
             all.push(having(of, &params, docs));
         }
 
         all
+    }
+
+    /// The type parameters of an impl, and the traits that they need.
+    fn params_of(&mut self, docs: &Rc<Docs>, imp: &Json) -> HashMap<String, Vec<String>> {
+        let mut params = HashMap::new();
+
+        for (own, bounds) in bounds_of(imp) {
+            let traits = bounds.iter().filter_map(|b| self.asked_trait(docs, &own, &bound(b)?, false)).collect();
+            params.insert(own, traits);
+        }
+
+        params
     }
 
     /// The only type of number that has this trait of a crate, if there is one and
@@ -3144,6 +3247,20 @@ fn has_type_args(asked: &Bounded, own: &str) -> bool {
     args.iter().any(|a| a.get("lifetime").is_none() && !is_own(a))
 }
 
+/// The `T` of `Into<T>`, if that is all there is in the brackets.
+pub fn only_type_arg(args: Option<&Json>) -> Option<&Json> {
+    let args = args?.get("angle_bracketed")?.get("args")?.items();
+    let mut args = args.iter().filter(|a| a.get("lifetime").is_none());
+    let first = args.next()?.get("type")?;
+    args.next().is_none().then_some(first)
+}
+
+/// Is there more than lifetimes in the brackets of this path?
+fn has_types(args: Option<&Json>) -> bool {
+    let args = args.and_then(|a| a.get("angle_bracketed")?.get("args")).map(|a| a.items()).unwrap_or_default();
+    args.iter().any(|a| a.get("lifetime").is_none())
+}
+
 /// `asked Rust.serde.Serialize` for `serde::Serialize`.
 fn asked_name(path: &str) -> String {
     format!("{ASKED}Rust.{}", path.replace("::", "."))
@@ -3173,8 +3290,8 @@ fn having(t: &Json, params: &HashMap<String, Vec<String>>, docs: &Docs) -> Havin
         }
         "resolved_path" => {
             let declared = about.get("id").and_then(id).and_then(|id| docs.declared(id));
-            let path = about.get("path").and_then(Json::str).unwrap_or_default();
-            let name = path.rsplit("::").next().unwrap_or(path);
+            // The crate can `use` it by another name.
+            let name = declared.and_then(|d| d.path.last()).map_or("", |n| n.as_str());
 
             // Any type can be behind another name, but not behind Rust's `NonZeroU8` and `AtomicU8`.
             let is_open = |d: &Declared| {
